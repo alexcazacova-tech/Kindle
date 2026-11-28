@@ -1,0 +1,34 @@
+# Copy to config/profile.yaml and edit. Everything agents know about you lives here + SOUL.md.
+owner:
+  name: "YOUR NAME"
+  linkedin_url: ""
+  timezone: "UTC"
+
+offer:
+  services: ["LinkedIn growth for founders", "Short-form content systems"]   # what you sell
+  icp: "Founders / heads of marketing at B2B SaaS, 5-50 staff, weak LinkedIn presence"
+  price_anchor: ""
+  proof: []            # case studies / results agents may cite (ONLY real ones)
+  cta: "15-min call"
+
+limits:                # hard caps enforced in code, not by the model
+  connects_per_day: 15
+  dms_per_day: 20
+  posts_per_day: 2
+  active_hours: [8, 19]      # local hours dispatch is allowed to run
+  min_gap_seconds: 90        # + random jitter between sends
+
+channel:
+  type: manual         # manual = you send, then `jarvis sent <id>` | webhook = POST to your compliant sender
+  webhook_url: ""      # used when type: webhook (n8n / Zapier / your sending tool)
+
+model: sonnet
+
+routines:              # run by `jarvis daemon`; local HH:MM
+  - {at: "08:30", name: prospect,  prompt: "Find 10 new leads matching the ICP, research them and draft personalised outreach for approval. Report only what the ledger confirms."}
+  - {at: "09:00", name: content,   prompt: "Draft today's LinkedIn post (and 2 backups) for approval, using last week's best-performing hooks."}
+  - {at: "17:30", name: replies,   prompt: "Check for new replies, classify them, draft responses for approval."}
+  - {at: "18:00", name: brief,     prompt: "Give the end-of-day report from the ledger."}
+
+telegram:
+  allowed_chat_id: 0   # your chat id; messages from anyone else are ignored
