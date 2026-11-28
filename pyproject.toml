@@ -3,16 +3,21 @@ name = "jarvis-os"
 version = "0.1.0"
 description = "Personal-brand Jarvis: orchestrator + specialist agents for LinkedIn outreach, content and marketing."
 requires-python = ">=3.11"
-dependencies = ["claude-agent-sdk>=0.2.100", "pyyaml>=6"]
+dependencies = ["pyyaml>=6"]
 
 [project.optional-dependencies]
 dev = ["pytest"]
+claude = ["claude-agent-sdk>=0.2.100"]
+voice = ["faster-whisper>=1.1", "av>=14,<17", "piper-tts>=1.3", "openwakeword>=0.6", "sounddevice>=0.4", "numpy"]
 
 [project.scripts]
 jarvis = "jarvis.cli:main"
 
 [tool.setuptools.packages.find]
 include = ["jarvis*"]
+
+[tool.setuptools.package-data]
+jarvis = ["static/*.html"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

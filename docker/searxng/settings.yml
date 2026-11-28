@@ -1,0 +1,6 @@
+use_default_settings: true
+server:
+  secret_key: "change-me-run-openssl-rand-hex-32"
+  limiter: false
+search:
+  formats: [html, json]

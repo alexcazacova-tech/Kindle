@@ -1,0 +1,8 @@
+# Optional private web search for your agents (free, no API key). Start: docker compose -f docker/searxng.yml up -d
+# Then: SEARXNG_URL=http://127.0.0.1:8080  (add to your shell profile or .env). Without it Jarvis falls back to DuckDuckGo.
+services:
+  searxng:
+    image: searxng/searxng:latest
+    restart: unless-stopped
+    ports: ["127.0.0.1:8080:8080"]
+    volumes: ["./searxng/settings.yml:/etc/searxng/settings.yml:ro"]

@@ -5,3 +5,5 @@ data/
 .env
 config/profile.yaml
 .pytest_cache/
+dist/
+*.egg-info/

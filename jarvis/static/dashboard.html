@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Jarvis HUD</title>
+<style>
+:root{--bg:#050b14;--panel:#0a1626cc;--line:#12304d;--cy:#38d6ff;--cy2:#7df0ff;--tx:#cfe9f7;--mut:#6f8ea5;--ok:#3ddc97;--warn:#ffb84d;--bad:#ff5c6c}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(1200px 700px at 50% 30%,#0a2036,#050b14 70%);color:var(--tx);font:14px/1.45 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;min-height:100vh}
+header{display:flex;gap:12px;align-items:center;padding:10px 16px;border-bottom:1px solid var(--line)}
+header h1{font-size:15px;letter-spacing:.3em;margin:0;color:var(--cy2)}.sp{flex:1}
+.badge{border:1px solid var(--line);padding:2px 8px;border-radius:99px;color:var(--mut);font-size:12px}
+button{background:#0d2a44;color:var(--tx);border:1px solid var(--line);border-radius:6px;padding:5px 10px;cursor:pointer;font:inherit}
+button:hover{border-color:var(--cy)}button.ok{border-color:#1d6b4b;color:var(--ok)}button.bad{border-color:#6b1d2a;color:var(--bad)}
+button.kill{background:#3a0f18;border-color:var(--bad);color:#ffd0d6}
+main{display:grid;grid-template-columns:minmax(260px,1fr) minmax(320px,1.3fr) minmax(300px,1.2fr);gap:12px;padding:12px}
+@media(max-width:1000px){main{grid-template-columns:1fr}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px;backdrop-filter:blur(6px)}
+.card h2{margin:0 0 8px;font-size:11px;letter-spacing:.25em;color:var(--mut);text-transform:uppercase}
+.col{display:flex;flex-direction:column;gap:12px;min-width:0}
+#orbwrap{display:flex;flex-direction:column;align-items:center}canvas{width:240px;height:240px}
+#state{color:var(--cy2);letter-spacing:.3em;text-transform:uppercase;font-size:12px;margin-top:-4px}
+#log{height:260px;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:8px;background:#06101c;width:100%}
+.msg{margin:6px 0;white-space:pre-wrap;word-break:break-word}.me{color:var(--cy2)}.jv{color:var(--tx)}
+#bar{display:flex;gap:6px;width:100%;margin-top:8px}#inp{flex:1;background:#06101c;color:var(--tx);border:1px solid var(--line);border-radius:6px;padding:8px;font:inherit}
+#mic.rec{background:#5a1020;border-color:var(--bad)}
+.row{border-top:1px solid var(--line);padding:8px 0}.row:first-child{border-top:0}
+.sm{color:var(--mut);font-size:12px}textarea.ed{width:100%;background:#06101c;color:var(--tx);border:1px solid var(--line);border-radius:6px;padding:6px;font:inherit;min-height:64px}
+.agents{display:grid;grid-template-columns:1fr 1fr;gap:6px}.ag{border:1px solid var(--line);border-radius:8px;padding:6px 8px;font-size:12px;color:var(--mut);transition:.2s}
+.ag.on{border-color:var(--cy);color:var(--cy2);box-shadow:0 0 12px #38d6ff55}
+pre{margin:0;white-space:pre-wrap;color:var(--tx)}.bar{height:6px;background:#0d2a44;border-radius:4px;margin:2px 0 6px}.bar>i{display:block;height:100%;background:var(--cy);border-radius:4px}
+.fail{color:var(--bad)}.banner{background:#3a0f18;border:1px solid var(--bad);color:#ffd0d6;padding:8px 14px;display:none}
+</style></head><body>
+<div class="banner" id="banner">KILL SWITCH ON: all agent writes and sending are blocked.</div>
+<header><h1>J.A.R.V.I.S.</h1><span class="badge" id="brain"></span><span class="badge" id="vstat"></span><span class="sp"></span>
+<label class="sm"><input type="checkbox" id="speakOn"> speak replies</label><button id="kill" class="kill">KILL SWITCH</button></header>
+<main>
+<div class="col">
+ <div class="card"><h2>Today</h2><pre id="rep"></pre></div>
+ <div class="card"><h2>Agents</h2><div class="agents" id="agents"></div></div>
+ <div class="card"><h2>Pipeline</h2><div id="pipe"></div></div>
+</div>
+<div class="col">
+ <div class="card" id="orbwrap"><canvas id="orb" width="480" height="480"></canvas><div id="state">idle</div>
+  <div id="log"></div>
+  <div id="bar"><button id="mic" title="hold to talk">🎙</button><input id="inp" placeholder="Talk to Jarvis. Try: did you reach out today?"><button id="send">Send</button></div></div>
+ <div class="card"><h2>Live activity</h2><div id="act" class="sm"></div></div>
+</div>
+<div class="col">
+ <div class="card"><h2>Waiting for your approval <span id="qn" class="sm"></span></h2><div id="queue"></div><button id="apall" class="ok">Approve all</button></div>
+ <div class="card"><h2>Approved, send now (manual channel)</h2><div id="appr"></div></div>
+ <div class="card"><h2>Content</h2><div id="posts"></div></div>
+ <div class="card"><h2>Memory proposals</h2><div id="mem"></div></div>
+ <div class="card"><h2>Ledger (ground truth)</h2><div id="led" class="sm"></div></div>
+</div></main>
+<script>
+const T="__TOKEN__";const $=id=>document.getElementById(id);
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const api=(p,b)=>fetch(p,{method:b===undefined?"GET":"POST",headers:{"X-Token":T,"Content-Type":"application/json"},body:b===undefined?undefined:JSON.stringify(b)}).then(r=>r.json());
+let S=null,status="idle";
+function add(cls,t){const d=document.createElement("div");d.className="msg "+cls;d.textContent=t;$("log").append(d);$("log").scrollTop=1e9}
+async function act(type,ids,extra){await api("/api/action",{type,ids,...extra});load()}
+function render(s){S=s;status=s.activity.status;
+ $("brain").textContent="brain: "+s.brain;$("vstat").textContent="stt "+(s.voice.stt?"on":"off")+" · tts "+(s.voice.tts?"on":"off");
+ $("banner").style.display=s.report.halted?"block":"none";$("kill").textContent=s.report.halted?"RESUME":"KILL SWITCH";
+ $("rep").textContent=s.report_text;$("state").textContent=status+(s.activity.agent?" · "+s.activity.agent:"");
+ $("agents").innerHTML=Object.entries(s.agents).map(([k,v])=>`<div class="ag ${s.activity.agent===k?"on":""}" title="${esc(v)}">${esc(k)}</div>`).join("");
+ const p=s.report.pipeline,mx=Math.max(1,...Object.values(p));
+ $("pipe").innerHTML=Object.entries(p).map(([k,v])=>`<div class="sm">${esc(k)} ${v}</div><div class="bar"><i style="width:${v/mx*100}%"></i></div>`).join("")||'<span class="sm">no leads yet</span>';
+ $("qn").textContent="("+s.queue.length+")";
+ $("queue").innerHTML=s.queue.map(o=>`<div class="row"><b>#${o.id}</b> [${esc(o.kind)}] ${esc(o.name)} <span class="sm">${esc(o.company)}</span>
+  <textarea class="ed" id="ed${o.id}">${esc(o.body)}</textarea>
+  <button class="ok" onclick="act('approve',[${o.id}],{edit:{${o.id}:$('ed${o.id}').value}})">Approve</button> <button class="bad" onclick="act('reject',[${o.id}])">Reject</button></div>`).join("")||'<span class="sm">nothing waiting</span>';
+ $("appr").innerHTML=s.approved.map(o=>`<div class="row"><b>#${o.id}</b> [${esc(o.kind)}] ${esc(o.name)} <a class="sm" style="color:var(--cy)" href="${esc(o.profile_url)}" target="_blank" rel="noopener noreferrer">open profile</a>
+  <pre>${esc(o.body)}</pre><button onclick="cp(${o.id})">Copy</button> <button class="ok" onclick="act('sent',[${o.id}])">I sent it</button></div>`).join("")||'<span class="sm">none</span>';
+ $("posts").innerHTML=s.posts.slice(0,8).map(x=>`<div class="row"><b>#${x.id}</b> <span class="sm">${esc(x.status)}</span> ${esc(x.hook||x.topic)}
+  ${x.status==="draft"?`<pre>${esc(x.body)}</pre><button class="ok" onclick="act('post_approve',[${x.id}])">Approve</button>`:""}
+  ${x.status==="approved"?`<button class="ok" onclick="act('posted',[${x.id}],{url:prompt('Post URL (optional)')||''})">I posted it</button>`:""}</div>`).join("")||'<span class="sm">no posts</span>';
+ $("mem").innerHTML=s.memory.filter(m=>!m.approved).map(m=>`<div class="row">${esc(m.content)} <button class="ok" onclick="act('memory_approve',[${m.id}])">Approve</button></div>`).join("")||'<span class="sm">none</span>';
+ $("led").innerHTML=s.ledger.map(l=>`<div class="${l.ok?"":"fail"}">${esc(l.ts.slice(11))} ${esc(l.actor)} ${esc(l.action)} ${esc(l.target_type)}${l.target_id??""}</div>`).join("");
+ $("act").innerHTML=s.activity.events.map(e=>`<div>${esc(e.t)} <b>${esc(e.agent||e.kind)}</b> ${esc(e.text)}</div>`).join("")||"quiet";}
+function cp(id){const o=S.approved.find(x=>x.id===id);if(o)navigator.clipboard.writeText(o.body)}
+async function load(){try{render(await api("/api/state"))}catch(e){}}
+setInterval(load,2500);load();
+$("kill").onclick=()=>act(S&&S.report.halted?"resume":"halt",[]);$("apall").onclick=()=>act("approve_all",[]);
+async function say(t){if(!t)return;add("me","you: "+t);status="thinking";
+ const r=await api("/api/chat",{text:t});add("jv","jarvis: "+(r.reply||r.error));load();
+ if($("speakOn").checked&&r.reply){const w=await fetch("/api/tts",{method:"POST",headers:{"X-Token":T},body:JSON.stringify({text:r.reply})});
+  if(w.status===200){new Audio(URL.createObjectURL(await w.blob())).play()}else if(window.speechSynthesis){speechSynthesis.speak(new SpeechSynthesisUtterance(r.reply))}}}
+$("send").onclick=()=>{const v=$("inp").value.trim();$("inp").value="";say(v)};$("inp").onkeydown=e=>{if(e.key==="Enter")$("send").onclick()};
+let rec,chunks=[];
+async function start(){try{const st=await navigator.mediaDevices.getUserMedia({audio:true});rec=new MediaRecorder(st);chunks=[];rec.ondataavailable=e=>chunks.push(e.data);
+ rec.onstop=async()=>{st.getTracks().forEach(t=>t.stop());const b=new Blob(chunks);const r=await fetch("/api/stt",{method:"POST",headers:{"X-Token":T},body:b});const j=await r.json();j.text?say(j.text):add("jv",j.error||"(didn't catch that)")};
+ rec.start();$("mic").classList.add("rec")}catch(e){add("jv","mic blocked: "+e.message)}}
+function stop(){if(rec&&rec.state==="recording"){rec.stop();$("mic").classList.remove("rec")}}
+$("mic").onmousedown=start;$("mic").onmouseup=stop;$("mic").onmouseleave=stop;$("mic").ontouchstart=e=>{e.preventDefault();start()};$("mic").ontouchend=stop;
+// orb
+const cv=$("orb"),c=cv.getContext("2d");let t=0;
+const col={idle:[56,214,255],thinking:[255,184,77],working:[255,184,77],listening:[61,220,151],speaking:[125,240,255]};
+function draw(){t+=.02;c.clearRect(0,0,480,480);const [r,g,b]=col[status]||col.idle,k=status==="idle"?.5:1;
+ for(let i=0;i<4;i++){const rad=70+i*34+Math.sin(t*(1+i*.4)+i)*(6*k);c.beginPath();c.arc(240,240,rad,0,7);c.strokeStyle=`rgba(${r},${g},${b},${.55-i*.1})`;c.lineWidth=2;c.setLineDash(i%2?[4,10]:[]);c.lineDashOffset=-t*40*(i%2?-1:1);c.stroke()}
+ const grd=c.createRadialGradient(240,240,5,240,240,70+Math.sin(t*3)*8*k);grd.addColorStop(0,`rgba(255,255,255,.95)`);grd.addColorStop(.35,`rgba(${r},${g},${b},.8)`);grd.addColorStop(1,`rgba(${r},${g},${b},0)`);
+ c.setLineDash([]);c.fillStyle=grd;c.beginPath();c.arc(240,240,90,0,7);c.fill();requestAnimationFrame(draw)}draw();
+</script></body></html>

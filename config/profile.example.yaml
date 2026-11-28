@@ -22,7 +22,22 @@ channel:
   type: manual         # manual = you send, then `jarvis sent <id>` | webhook = POST to your compliant sender
   webhook_url: ""      # used when type: webhook (n8n / Zapier / your sending tool)
 
-model: sonnet
+brain: local            # local = free, runs on your machine (Ollama) | claude = Claude Agent SDK (needs Claude auth)
+model: sonnet           # only used when brain: claude
+
+local:
+  host: "http://127.0.0.1:11434"
+  model: "qwen3:8b"     # 8 GB VRAM/16 GB RAM ok. Bigger = smarter: qwen3:14b / qwen3:32b
+  num_ctx: 8192
+
+voice:
+  stt_model: "small.en"           # faster-whisper: tiny.en | base.en | small.en | medium.en
+  piper_voice: "en_US-lessac-medium"
+  wake_threshold: 0.5             # openWakeWord "hey jarvis"
+
+dashboard:
+  host: "127.0.0.1"               # keep local
+  port: 8787
 
 routines:              # run by `jarvis daemon`; local HH:MM
   - {at: "08:30", name: prospect,  prompt: "Find 10 new leads matching the ICP, research them and draft personalised outreach for approval. Report only what the ledger confirms."}

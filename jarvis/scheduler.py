@@ -5,7 +5,7 @@ import asyncio
 from datetime import datetime
 
 from . import services as sv
-from .brain import Jarvis
+from .brain import make_brain
 from .channels import make
 from .report import daily_report, render
 
@@ -13,7 +13,7 @@ from .report import daily_report, render
 async def run(con, cfg, notify=lambda text: None, tick: int = 30) -> None:
     channel = make(cfg)
     fired: set[tuple[str, str]] = set()
-    async with Jarvis(con, cfg) as j:
+    async with make_brain(con, cfg) as j:
         while True:
             now = datetime.now()
             hhmm, day = now.strftime("%H:%M"), now.strftime("%Y-%m-%d")

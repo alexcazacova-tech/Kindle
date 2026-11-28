@@ -1,69 +1,67 @@
-"""The orchestrator: one persistent Claude session + specialist subagents + guarded tools."""
+"""Brain factory. `brain: local` (free, Ollama) or `brain: claude` (Agent SDK, needs Claude auth)."""
 from __future__ import annotations
 
-import yaml
-from claude_agent_sdk import (AssistantMessage, ClaudeAgentOptions, ClaudeSDKClient, ResultMessage, TextBlock)
-
-from . import services as sv
+from . import activity, services as sv
 from .agents import roster
-from .config import ROOT, Config
-from .tools import build_server, SERVER
+from .brain_common import system_prompt
+from .config import Config
+from .tools import SERVER, build_server
 
-WEB = ["WebSearch", "WebFetch"]
-DELEGATE = ["Agent", "Task"]  # tool name differs across CLI versions
-BLOCKED = ["Bash", "Write", "Edit", "NotebookEdit"]  # no shell or file writes: Jarvis acts only via its tools
-
-
-def system_prompt(con, cfg: Config) -> str:
-    soul = (ROOT / "SOUL.md").read_text() if (ROOT / "SOUL.md").exists() else ""
-    mem = sv.recall(con, "", 30)
-    mem_txt = "\n".join(f"- [{m['kind']}] {m['content']}" for m in mem) or "(none yet)"
-    return (f"{soul}\n\n## Owner profile\n{yaml.safe_dump(cfg.raw.get('owner', {}))}"
-            f"\n## Offer / ICP\n{yaml.safe_dump(cfg.raw.get('offer', {}))}"
-            f"\n## Approved memory\n{mem_txt}\n"
-            f"\n## Today's hard limits\n{yaml.safe_dump(cfg.raw.get('limits', {}))}")
+DELEGATE = ["Agent", "Task"]  # name differs across CLI versions
+BLOCKED = ["Bash", "Write", "Edit", "NotebookEdit", "WebSearch", "WebFetch"]  # only our guarded tools
 
 
-def build_options(con, cfg: Config) -> ClaudeAgentOptions:
+def build_options(con, cfg: Config):
+    from claude_agent_sdk import ClaudeAgentOptions
     server, jtools = build_server(con, cfg)
     return ClaudeAgentOptions(
-        system_prompt=system_prompt(con, cfg),
-        model=cfg.model,
-        mcp_servers={SERVER: server},
-        allowed_tools=jtools + WEB + DELEGATE,
-        disallowed_tools=BLOCKED,
-        agents=roster(jtools, cfg.model),
-        setting_sources=[],
-        max_turns=40,
-    )
+        system_prompt=system_prompt(con, cfg), model=cfg.model, mcp_servers={SERVER: server},
+        allowed_tools=jtools + DELEGATE, disallowed_tools=BLOCKED, agents=roster(jtools, cfg.model),
+        setting_sources=[], max_turns=40)
 
 
 class Jarvis:
-    """async with Jarvis(con, cfg) as j: print(await j.ask('did you reach out today?'))"""
+    """Claude brain. async with Jarvis(con, cfg) as j: await j.ask('...')"""
 
     def __init__(self, con, cfg: Config):
-        self.con, self.cfg = con, cfg
-        self._c: ClaudeSDKClient | None = None
+        self.con, self.cfg, self._c = con, cfg, None
 
-    async def __aenter__(self) -> "Jarvis":
+    async def __aenter__(self):
+        from claude_agent_sdk import ClaudeSDKClient
         self._c = ClaudeSDKClient(build_options(self.con, self.cfg))
         await self._c.connect()
         return self
 
-    async def __aexit__(self, *exc) -> None:
+    async def __aexit__(self, *exc):
         if self._c:
             await self._c.disconnect()
 
     async def ask(self, prompt: str) -> str:
+        from claude_agent_sdk import AssistantMessage, ResultMessage, TextBlock, ToolUseBlock
         if sv.is_halted(self.con):
             return "Kill switch is ON. Run `jarvis resume` to wake me."
-        assert self._c
+        activity.set_status("thinking", "jarvis")
         await self._c.query(prompt)
         out: list[str] = []
-        async for m in self._c.receive_response():
-            if isinstance(m, AssistantMessage):
-                out += [b.text for b in m.content if isinstance(b, TextBlock)]
-            elif isinstance(m, ResultMessage) and getattr(m, "is_error", False):
-                out.append(f"[error: {getattr(m, 'result', '') or 'run failed'}]")
+        try:
+            async for m in self._c.receive_response():
+                if isinstance(m, AssistantMessage):
+                    for b in m.content:
+                        if isinstance(b, TextBlock):
+                            out.append(b.text)
+                        elif isinstance(b, ToolUseBlock) and b.name in DELEGATE:
+                            activity.emit("delegate", str(b.input.get("description", ""))[:120],
+                                          str(b.input.get("subagent_type", "")))
+                elif isinstance(m, ResultMessage) and getattr(m, "is_error", False):
+                    out.append(f"[error: {getattr(m, 'result', '') or 'run failed'}]")
+        finally:
+            activity.set_status("idle")
         sv.log(self.con, "jarvis", "ask", "", None, prompt[:200])
         return "\n".join(out).strip()
+
+
+def make_brain(con, cfg: Config):
+    if cfg.brain == "claude":
+        return Jarvis(con, cfg)
+    from .local_brain import LocalJarvis
+    return LocalJarvis(con, cfg)
